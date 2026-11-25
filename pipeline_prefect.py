@@ -48,7 +48,7 @@ DATA_PATH = "Churn_Modelling.csv"
 MODEL_PATH = "classifier.joblib"
 # Seuls nos fichiers sont analysés (sinon venv/ serait scanné : très lent)
 PROJECT_FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
-REPO_URL = ""  # Étape 06 : URL du repo git distant (laisser vide pour ignorer)
+REPO_URL = "https://github.com/anis171/ml-churn-prefect.git"  # Étape 06 : URL du repo git distant (laisser vide pour ignorer)
 TEST_FILE = "test_model_pipeline.py"
 
 # Contenu du test unitaire (créé automatiquement par la task create_unit_test)
