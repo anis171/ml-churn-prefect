@@ -1,60 +1,71 @@
-"""
-app.py
-API FastAPI de prédiction du churn (utilise classifier.joblib).
-
-Lancement : python pipeline_prefect.py --flow api
-Documentation interactive : http://127.0.0.1:8000/docs
-"""
-
-import joblib
-import pandas as pd
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+import pandas as pd
+
+from model_pipeline import load_model
+
+app = FastAPI(
+    title="Customer Churn Prediction API",
+    description="API de prediction du Customer Churn",
+    version="1.0"
+)
 
 MODEL_PATH = "classifier.joblib"
-
-app = FastAPI(title="Churn API")
-_cache = {}
+model = load_model(MODEL_PATH)
 
 
-class Customer(BaseModel):
-    """Caractéristiques d'un client (nom de colonne -> valeur)."""
+# Donnees du client
+class CustomerData(BaseModel):
+    CreditScore: int
+    Gender: str
+    Age: int
+    Tenure: int
+    Balance: float
+    NumOfProducts: int
+    HasCrCard: int
+    IsActiveMember: int
+    EstimatedSalary: float
 
-    features: dict
 
-
-def get_model():
-    """Charge le modèle une seule fois."""
-    if "model" not in _cache:
-        try:
-            _cache["model"] = joblib.load(MODEL_PATH)
-        except FileNotFoundError:
-            raise HTTPException(
-                status_code=503,
-                detail="Modèle introuvable : lancez d'abord le flow train.",
-            )
-    return _cache["model"]
+# Structure de la reponse
+class PredictionResponse(BaseModel):
+    prediction: int
+    result: str
 
 
 @app.get("/")
-def root():
-    return {"status": "ok", "message": "Churn API"}
+def home():
+    return {"message": "Customer Churn API is running"}
 
 
-@app.get("/features")
-def features():
-    """Liste des colonnes attendues par le modèle."""
-    return {"features": list(get_model().feature_names_in_)}
+@app.post("/predict", response_model=PredictionResponse)
+def predict(customer: CustomerData):
 
+    try:
+        data = customer.model_dump()
 
-@app.post("/predict")
-def predict(customer: Customer):
-    """Prédit si le client va partir (1) ou rester (0)."""
-    model = get_model()
-    expected = list(model.feature_names_in_)
-    missing = [c for c in expected if c not in customer.features]
-    if missing:
-        raise HTTPException(status_code=400, detail=f"Colonnes manquantes : {missing}")
-    row = pd.DataFrame([customer.features])[expected]
-    prediction = int(model.predict(row)[0])
-    return {"prediction": prediction, "churn": bool(prediction)}
+        if data["Gender"] not in ["Female", "Male"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Gender must be Female or Male"
+            )
+
+        data["Gender"] = 0 if data["Gender"] == "Female" else 1
+
+        df = pd.DataFrame([data])
+
+        prediction = int(model.predict(df)[0])
+
+        return PredictionResponse(
+            prediction=prediction,
+            result="Churn" if prediction == 1 else "No Churn"
+        )
+
+    except HTTPException:
+        raise
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
