@@ -45,7 +45,7 @@ def run_step(args):
 
 
 def main():
-    """Parser les arguments et lancer l'etape (avec un run MLflow)."""
+    """Parser les arguments et lancer l'etape avec MLflow."""
 
     parser = argparse.ArgumentParser(
         description="Customer Churn Machine Learning Pipeline"
@@ -78,7 +78,10 @@ def main():
 
     args = parser.parse_args()
 
-    # prepare et load n'entrainent rien : pas de run MLflow
+    # Configuration du serveur MLflow
+    mlflow.set_tracking_uri("http://127.0.0.1:5000")
+    mlflow.set_experiment("churn_prediction_docker")
+
     if args.step in ("prepare", "load"):
         run_step(args)
     else:

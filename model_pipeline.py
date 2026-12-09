@@ -1,7 +1,6 @@
+
 import pandas as pd
 import joblib
-import mlflow
-import mlflow.sklearn
 
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder
@@ -15,9 +14,17 @@ from sklearn.metrics import (
     confusion_matrix,
 )
 
-# ---------- Configuration MLflow ----------
-mlflow.set_tracking_uri("sqlite:///mlflow.db")
-mlflow.set_experiment("churn_prediction")
+
+
+def configure_mlflow():
+    """Configurer MLflow pour le suivi des experiences."""
+    import mlflow
+    import mlflow.sklearn
+
+    mlflow.set_tracking_uri("http://127.0.0.1:5000")
+    mlflow.set_experiment("churn_prediction_docker")
+
+    return mlflow
 
 
 def prepare_data(data_path):
@@ -25,21 +32,16 @@ def prepare_data(data_path):
 
     df = pd.read_csv(data_path)
 
-    # Encoder la colonne Gender
     encoder = LabelEncoder()
     df["Gender"] = encoder.fit_transform(df["Gender"])
 
-    # Supprimer les colonnes inutiles
     df = df.drop(["Surname", "Geography"], axis=1)
 
-    # Separer les variables et la cible
     X = df.drop(["Exited"], axis=1)
     y = df["Exited"]
 
-    # Supprimer les identifiants
     X = X.drop(["RowNumber", "CustomerId"], axis=1)
 
-    # Diviser les donnees
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.2, random_state=1
     )
@@ -53,12 +55,15 @@ def train_model(X_train, y_train, n_estimators=100, max_depth=None):
     """Entrainer le modele Random Forest."""
 
     model = RandomForestClassifier(
-        n_estimators=n_estimators, max_depth=max_depth, random_state=42
+        n_estimators=n_estimators,
+        max_depth=max_depth,
+        random_state=42,
     )
 
     model.fit(X_train, y_train)
 
-    # MLflow : hyperparametres
+    mlflow = configure_mlflow()
+
     if mlflow.active_run():
         mlflow.log_param("model_type", "RandomForest")
         mlflow.log_param("n_estimators", n_estimators)
@@ -85,7 +90,8 @@ def evaluate_model(model, X_test, y_test):
     print("\nConfusion matrix:")
     print(confusion_matrix(y_test, y_pred))
 
-    # MLflow : metriques + rapport
+    mlflow = configure_mlflow()
+
     if mlflow.active_run():
         mlflow.log_metric("accuracy", accuracy)
         mlflow.log_metric("precision", precision_score(y_test, y_pred))
@@ -101,7 +107,8 @@ def save_model(model, model_path):
 
     joblib.dump(model, model_path)
 
-    # MLflow : fichier joblib + modele enregistre dans le registre
+    mlflow = configure_mlflow()
+
     if mlflow.active_run():
         mlflow.log_artifact(model_path)
         mlflow.sklearn.log_model(
@@ -122,3 +129,4 @@ def load_model(model_path):
     print("Modele charge avec succes.")
 
     return model
+

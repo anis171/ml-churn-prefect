@@ -1,31 +1,31 @@
+
 """
 pipeline_prefect.py
-Atelier 3 : pipeline MLOps orchestré avec Prefect.
+Projet MLOps : Customer Churn
 
-Tasks
-    Suivi du code : installer les dépendances, formatage (black),
-                    qualité (flake8), sécurité (bandit), test unitaire (pytest)
-    Data / modèle : préparer les données, entraîner, sauvegarder,
-                    charger, évaluer
+Atelier 3 :
+- Installation des dependances
+- Formatage, qualite et securite du code
+- Tests unitaires
+- Preparation des donnees
+- Entrainement et evaluation du modele
+- Lancement de FastAPI
 
-Flows
-    all       : dépendances + suivi du code + préparation + entraînement
-                + sauvegarde + évaluation
-    train     : préparation + entraînement (+ sauvegarde)
-    evaluate  : préparation + chargement du modèle + évaluation
-    code      : formatage + qualité + sécurité + tests unitaires
-    install   : installation des dépendances
-    clean     : nettoyage des fichiers générés (maintenance)
-    api       : lancement de l'API FastAPI de prédiction (app.py)
+Atelier 4 :
+- Docker Build
+- Docker Run
+- Docker Push
+- Continuous Deployment (CD)
 
-Utilisation
-    python pipeline_prefect.py --flow all
-    python pipeline_prefect.py --flow entrainement
-    python pipeline_prefect.py --flow evaluate
-    python pipeline_prefect.py --flow code
-    python pipeline_prefect.py --flow install
-    python pipeline_prefect.py --flow clean
-    python pipeline_prefect.py --flow api
+Flows :
+    all       : pipeline complet
+    train     : entrainement
+    evaluate  : evaluation
+    code      : controle qualite
+    install   : installation
+    clean     : nettoyage
+    api       : lancement API
+    cd        : deploiement Docker
 """
 
 import argparse
@@ -44,16 +44,38 @@ from model_pipeline import (
     train_model,
 )
 
+
+# ======================== CONFIGURATION ========================
+
 DATA_PATH = "Churn_Modelling.csv"
 MODEL_PATH = "classifier.joblib"
-# Seuls nos fichiers sont analysés (sinon venv/ serait scanné : très lent)
-PROJECT_FILES = ["model_pipeline.py", "main.py", "pipeline_prefect.py"]
-# Étape 06 : URL du repo git distant (laisser vide pour ignorer)
+
+PROJECT_FILES = [
+    "model_pipeline.py",
+    "main.py",
+    "pipeline_prefect.py",
+]
+
 REPO_URL = "https://github.com/anis171/ml-churn-prefect.git"
+
 TEST_FILE = "test_model_pipeline.py"
 
-# Contenu du test unitaire (créé automatiquement par la task create_unit_test)
-TEST_CODE = '''"""Exemple de tests unitaires pour model_pipeline.py."""
+# Configuration Docker
+DOCKER_IMAGE = "anis_4das8_mlops"
+DOCKER_CONTAINER = "churn-api"
+DOCKER_PORT = "8000"
+
+# IMPORTANT : remplacer par ton vrai nom d'utilisateur Docker Hub
+DOCKERHUB_USERNAME = "anisbenkhalifa10"
+
+DOCKERHUB_IMAGE = (
+    f"{DOCKERHUB_USERNAME}/{DOCKER_IMAGE}:latest"
+)
+
+
+# ======================== TESTS UNITAIRES ========================
+
+TEST_CODE = '''"""Exemple de tests unitaires."""
 
 import model_pipeline
 
@@ -70,141 +92,281 @@ def test_functions_exist():
 
 
 def test_prepare_data_shapes():
-    x_train, x_test, y_train, y_test = model_pipeline.prepare_data(
-        "Churn_Modelling.csv"
+    x_train, x_test, y_train, y_test = (
+        model_pipeline.prepare_data("Churn_Modelling.csv")
     )
+
     assert len(x_train) == len(y_train)
     assert len(x_test) == len(y_test)
     assert len(x_train) > len(x_test)
 '''
 
 
+# ======================== COMMANDE GENERALE ========================
+
 def run_command(cmd):
-    """Exécute une commande et lève une erreur si elle échoue."""
+    """Execute une commande et verifie son resultat."""
+
     print("$", " ".join(cmd))
     subprocess.run(cmd, check=True)  # nosec B603
 
 
-# ======================= TASKS : suivi du code =======================
+# ======================== TASKS : SUIVI DU CODE ========================
+
 @task(name="Cloner le repo git")
 def clone_repo():
-    """Récupère le projet depuis le repo distant (ignoré si REPO_URL est vide)."""
+    """Clone le repository distant."""
+
     if not REPO_URL:
-        print("REPO_URL vide : étape ignorée.")
+        print("REPO_URL vide : etape ignoree.")
         return
+
+    if Path("projet_clone").exists():
+        print("Le dossier projet_clone existe deja.")
+        return
+
     run_command(["git", "clone", REPO_URL, "projet_clone"])
 
 
-@task(name="1) Installer les dépendances")
+@task(name="Installer les dependances")
 def install_dependencies():
-    """Installe les paquets listés dans requirements.txt."""
-    run_command([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"])
+    """Installe les dependances du projet."""
+
+    run_command([
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "-r",
+        "requirements.txt",
+    ])
 
 
 @task(name="Formatage du code (black)")
 def format_code():
-    """Formate les fichiers du projet avec black."""
-    run_command([sys.executable, "-m", "black", *PROJECT_FILES])
+    """Formate le code avec Black."""
+
+    run_command([
+        sys.executable,
+        "-m",
+        "black",
+        *PROJECT_FILES,
+    ])
 
 
-@task(name="Qualité du code (flake8)")
+@task(name="Qualite du code (flake8)")
 def check_quality():
-    """Vérifie le style et la qualité du code avec flake8."""
-    run_command(
-        [
-            sys.executable,
-            "-m",
-            "flake8",
-            "--max-line-length",
-            "88",
-            "--extend-ignore",
-            "E203",
-            *PROJECT_FILES,
-        ]
+    """Verifie la qualite du code."""
+
+    run_command([
+        sys.executable,
+        "-m",
+        "flake8",
+        "--max-line-length",
+        "88",
+        "--extend-ignore",
+        "E203",
+        *PROJECT_FILES,
+    ])
+
+
+@task(name="Securite du code (bandit)")
+def check_security():
+    """Analyse la securite du code."""
+
+    run_command([
+        sys.executable,
+        "-m",
+        "bandit",
+        "-q",
+        "-ll",
+        *PROJECT_FILES,
+    ])
+
+
+@task(name="Creation du test unitaire")
+def create_unit_test():
+    """Cree le fichier de test unitaire."""
+
+    Path(TEST_FILE).write_text(
+        TEST_CODE,
+        encoding="utf-8",
     )
 
-
-@task(name="Sécurité du code (bandit)")
-def check_security():
-    """Analyse la sécurité du code avec bandit (alertes moyennes et hautes)."""
-    run_command([sys.executable, "-m", "bandit", "-q", "-ll", *PROJECT_FILES])
+    print(f"Test unitaire cree : {TEST_FILE}")
 
 
-@task(name="Création du test unitaire")
-def create_unit_test():
-    """Crée le fichier de test unitaire."""
-    Path(TEST_FILE).write_text(TEST_CODE, encoding="utf-8")
-    print(f"Test unitaire créé : {TEST_FILE}")
-
-
-@task(name="Exécution des tests unitaires (pytest)")
+@task(name="Execution des tests unitaires (pytest)")
 def run_unit_tests():
-    """Exécute les tests unitaires avec pytest."""
-    run_command([sys.executable, "-m", "pytest", "-q", TEST_FILE])
+    """Execute les tests unitaires."""
+
+    run_command([
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        TEST_FILE,
+    ])
 
 
-# ===================== TASKS : maintenance / API =====================
-@task(name="Nettoyage des fichiers générés")
+# ======================== TASKS : MAINTENANCE / API ========================
+
+@task(name="Nettoyage des fichiers generes")
 def clean_files():
-    """Supprime les caches et le modèle sauvegardé (régénérés par train)."""
+    """Supprime les caches et le modele."""
+
     for folder in ["__pycache__", ".pytest_cache"]:
         shutil.rmtree(folder, ignore_errors=True)
+
     Path(MODEL_PATH).unlink(missing_ok=True)
-    print("Nettoyage terminé.")
+
+    print("Nettoyage termine.")
 
 
 @task(name="Lancement de l'API (uvicorn)")
 def start_api():
-    """Lance l'API FastAPI (app.py) sur http://127.0.0.1:8000."""
-    run_command(
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "app:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            "8000",
-        ]
-    )
+    """Lance l'API FastAPI."""
+
+    run_command([
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "app:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000",
+    ])
 
 
-# ====================== TASKS : data / modèle ======================
-@task(name="2) Préparation des données")
+# ======================== TASKS : DATA / MODELE ========================
+
+@task(name="Preparation des donnees")
 def prepare_task():
-    """Charge et prétraite les données."""
+    """Charge et prepare les donnees."""
+
     return prepare_data(DATA_PATH)
 
 
-@task(name="3) Entraînement du modèle")
+@task(name="Entrainement du modele")
 def train_task(x_train, y_train):
-    """Entraîne le modèle."""
+    """Entraine le modele."""
+
     return train_model(x_train, y_train)
 
 
-@task(name="4) Sauvegarde du modèle")
+@task(name="Sauvegarde du modele")
 def save_task(model):
-    """Sauvegarde le modèle entraîné."""
+    """Sauvegarde le modele."""
+
     save_model(model, MODEL_PATH)
 
 
-@task(name="5) Chargement du modèle")
+@task(name="Chargement du modele")
 def load_task():
-    """Charge le modèle sauvegardé."""
+    """Charge le modele sauvegarde."""
+
     return load_model(MODEL_PATH)
 
 
-@task(name="6) Évaluation du modèle")
+@task(name="Evaluation du modele")
 def evaluate_task(model, x_test, y_test):
-    """Évalue le modèle sur le jeu de test."""
+    """Evalue le modele."""
+
     return evaluate_model(model, x_test, y_test)
 
 
-# =========================== FLOWS ===========================
+# ======================== TASKS : DOCKER (CD) ========================
+
+@task(name="Docker Build")
+def docker_build():
+    """Construit l'image Docker du projet."""
+
+    run_command([
+        "docker",
+        "build",
+        "-t",
+        DOCKER_IMAGE,
+        ".",
+    ])
+
+    print("Image Docker construite avec succes.")
+
+
+@task(name="Docker Run")
+def docker_run():
+    """Lance le conteneur Docker."""
+
+    # Verifier si le conteneur existe deja
+    result = subprocess.run(
+        [
+            "docker",
+            "container",
+            "inspect",
+            DOCKER_CONTAINER,
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+    # Supprimer l'ancien conteneur s'il existe
+    if result.returncode == 0:
+        print("Ancien conteneur detecte : suppression.")
+        run_command([
+            "docker",
+            "rm",
+            "-f",
+            DOCKER_CONTAINER,
+        ])
+
+    # Lancer le nouveau conteneur
+    run_command([
+        "docker",
+        "run",
+        "-d",
+        "--name",
+        DOCKER_CONTAINER,
+        "-p",
+        f"{DOCKER_PORT}:8000",
+        DOCKER_IMAGE,
+    ])
+
+    print("Conteneur Docker lance avec succes.")
+
+
+@task(name="Docker Push")
+def docker_push():
+    """Publie l'image sur Docker Hub."""
+
+    if DOCKERHUB_USERNAME == "TON_USERNAME_DOCKERHUB":
+        raise ValueError(
+            "Configure DOCKERHUB_USERNAME avant le push."
+        )
+
+    # Ajouter le tag Docker Hub
+    run_command([
+        "docker",
+        "tag",
+        DOCKER_IMAGE,
+        DOCKERHUB_IMAGE,
+    ])
+
+    # Publier l'image
+    run_command([
+        "docker",
+        "push",
+        DOCKERHUB_IMAGE,
+    ])
+
+    print("Image publiee sur Docker Hub avec succes.")
+
+
+# ======================== FLOWS ========================
+
 @flow(name="code")
 def code_flow():
-    """Formatage, qualité, sécurité, création et exécution des tests."""
+    """Controle la qualite du code."""
+
     format_code()
     check_quality()
     check_security()
@@ -214,50 +376,78 @@ def code_flow():
 
 @flow(name="train")
 def train_flow():
-    """Préparation des données et entraînement du modèle."""
+    """Preparation et entrainement."""
+
     x_train, x_test, y_train, y_test = prepare_task()
+
     model = train_task(x_train, y_train)
-    save_task(model)  # sauvegarde nécessaire pour le flow evaluate
+
+    save_task(model)
 
 
 @flow(name="evaluate")
 def evaluate_flow():
-    """Chargement du modèle et évaluation."""
-    # prepare_task redonne x_test / y_test (même random_state que l'entraînement)
+    """Charge et evalue le modele."""
+
     x_train, x_test, y_train, y_test = prepare_task()
+
     model = load_task()
+
     evaluate_task(model, x_test, y_test)
 
 
 @flow(name="install")
 def install_flow():
-    """Installation des dépendances."""
+    """Installation des dependances."""
+
     install_dependencies()
 
 
 @flow(name="clean")
 def clean_flow():
-    """Maintenance : nettoyage des fichiers générés."""
+    """Nettoyage du projet."""
+
     clean_files()
 
 
 @flow(name="api")
 def api_flow():
-    """Lancement de l'API de prédiction (reste actif jusqu'à Ctrl+C)."""
+    """Lancement de l'API FastAPI."""
+
     start_api()
 
 
 @flow(name="all")
 def all_flow():
-    """Pipeline complet : dépendances, suivi du code, puis étapes 2-3-4-6."""
+    """Execute le pipeline complet."""
+
     clone_repo()
     install_dependencies()
     code_flow()
+
     x_train, x_test, y_train, y_test = prepare_task()
+
     model = train_task(x_train, y_train)
+
     save_task(model)
+
     evaluate_task(model, x_test, y_test)
 
+
+# ======================== FLOW : CONTINUOUS DEPLOYMENT ========================
+
+@flow(name="cd_flow")
+def cd_flow():
+    """Continuous Deployment avec Docker."""
+
+    docker_build()
+
+    docker_run()
+
+    docker_push()
+
+
+# ======================== EXECUTION PRINCIPALE ========================
 
 FLOWS = {
     "all": all_flow,
@@ -268,10 +458,23 @@ FLOWS = {
     "install": install_flow,
     "clean": clean_flow,
     "api": api_flow,
+    "cd": cd_flow,
 }
 
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Pipeline Prefect - Churn")
-    parser.add_argument("--flow", choices=FLOWS.keys(), default="all")
+
+    parser = argparse.ArgumentParser(
+        description="Pipeline Prefect - Customer Churn"
+    )
+
+    parser.add_argument(
+        "--flow",
+        choices=FLOWS.keys(),
+        default="all",
+    )
+
     args = parser.parse_args()
+
     FLOWS[args.flow]()
+
